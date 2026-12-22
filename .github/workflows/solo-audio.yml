@@ -35,6 +35,220 @@ jobs:
           g='android/app/build.gradle'
           t=open(g).read().replace("            signingConfig signingConfigs.release\n","")
           open(g,'w').write(t)
+          def edit(p,a,b):
+              s=open(p).read()
+              assert s.count(a)==1, a
+              open(p,'w').write(s.replace(a,b))
+          n='src/pages/NativeStream.tsx'
+          edit(n,"const [audioOnly, setAudioOnly] = React.useState(false);","const [audioOnly, setAudioOnly] = React.useState(true);")
+          edit(n,"            streamApi\n              .sendSDPOffer(offer)",
+                 "            offer.sdp = offer.sdp.replace(/(m=video[^\\r\\n]*\\r\\nc=[^\\r\\n]*\\r\\n)/, '$1b=AS:2000\\r\\n');\n\n            streamApi\n              .sendSDPOffer(offer)")
+          m='android/app/src/main/AndroidManifest.xml'
+          edit(m,"<!--    <uses-permission android:name=\"android.permission.FOREGROUND_SERVICE\" />-->",
+                 "<uses-permission android:name=\"android.permission.FOREGROUND_SERVICE\" />\n    <uses-permission android:name=\"android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK\" />")
+          edit(m,"      <service\n        android:name=\".input.UsbDriverService\"",
+                 "      <service\n        android:name=\".AudioKeepService\"\n        android:exported=\"false\"\n        android:foregroundServiceType=\"mediaPlayback\" />\n\n      <service\n        android:name=\".input.UsbDriverService\"")
+          a='android/app/src/main/java/com/xstreaming/MainActivity.java'
+          edit(a,"  protected void onResume() {\n    super.onResume();\n",
+                 "  protected void onResume() {\n    super.onResume();\n    Intent keep = new Intent(this, AudioKeepService.class);\n    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {\n      startForegroundService(keep);\n    } else {\n      startService(keep);\n    }\n")
+          open('android/app/src/main/java/com/xstreaming/AudioKeepService.java','w').write('''package com.xstreaming;
+
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.Service;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.net.wifi.WifiManager;
+          import android.os.Build;
+          import android.os.IBinder;
+          import android.os.PowerManager;
+
+          public class AudioKeepService extends Service {
+            private PowerManager.WakeLock wake;
+            private WifiManager.WifiLock wifi;
+
+            @Override
+            public void onCreate() {
+              super.onCreate();
+              Notification.Builder builder;
+              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                getSystemService(NotificationManager.class).createNotificationChannel(
+                    new NotificationChannel("audio", "Audio", NotificationManager.IMPORTANCE_LOW));
+                builder = new Notification.Builder(this, "audio");
+              } else {
+                builder = new Notification.Builder(this);
+              }
+              startForeground(77, builder.setContentTitle("XStreaming activo")
+                  .setSmallIcon(android.R.drawable.ic_media_play).build());
+              wake = ((PowerManager) getSystemService(Context.POWER_SERVICE))
+                  .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "xstreaming:audio");
+              wake.acquire(4 * 60 * 60 * 1000L);
+              wifi = ((WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE))
+                  .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "xstreaming:audio");
+              wifi.acquire();
+            }
+
+            @Override
+            public int onStartCommand(Intent intent, int flags, int startId) {
+              return START_NOT_STICKY;
+            }
+
+            @Override
+            public void onTaskRemoved(Intent root) {
+              stopSelf();
+            }
+
+            @Override
+            public void onDestroy() {
+              if (wake.isHeld()) wake.release();
+              if (wifi.isHeld()) wifi.release();
+              super.onDestroy();
+            }
+
+            @Override
+            public IBinder onBind(Intent intent) {
+              return null;
+            }
+          }
+          ''')
+          s=open(n).read()
+          i=s.index("      <Text\n        onPress={() => setAudioOnly(v => !v)}"); j=s.index("</Text>\n",i)+8
+          s=s[:i]+s[j:]
+          open(n,'w').write(s)
+          edit(n,"  return (\n    <View style={styles.container}>\n",
+          """  return (
+              <View style={styles.container}>
+                {connectState === CONNECTED && (
+                  <RemoteTab
+                    active={audioOnly}
+                    onTab={setAudioOnly}
+                    onPressIn={handleButtonPressIn}
+                    onPressOut={handleButtonPressOut}
+                    onSettings={() => setShowModal(true)}
+                    onExit={() => requestExit(false)}
+                    onKeyboard={openSendTextDialog}
+                    onMic={handleToggleMic}
+                    micOn={openMicro}
+                    muted={audioGain === 0}
+                    onMute={() => handleAudioGainChange(audioGain === 0 ? 1 : 0)}
+                    onVolume={(step: number) => handleAudioGainChange(audioGain + step)}
+                    onPowerOff={() =>
+                      Alert.alert('Apagar Xbox', '¿Quieres apagar la consola?', [
+                        {text: 'Cancelar', style: 'cancel'},
+                        {text: 'Apagar', onPress: () => requestExit(true)},
+                      ])
+                    }
+                  />
+                )}
+          """)
+          edit(n,"import { RTCView,","import RemoteTab from '../components/RemoteTab';\nimport { RTCView,")
+          open('src/components/RemoteTab.tsx','w').write("""import React from 'react';
+          import {View, Text, Pressable, StyleSheet} from 'react-native';
+          import Icon from 'react-native-vector-icons/Ionicons';
+          import Orientation from 'react-native-orientation-locker';
+
+          export default function RemoteTab(p: any) {
+            const key = (icon: string, label: string, btn: string, style: any = s.key) => (
+              <Pressable
+                accessibilityLabel={label}
+                onPressIn={() => p.onPressIn(btn)}
+                onPressOut={() => p.onPressOut(btn)}
+                style={({pressed}) => [style, pressed && s.pressed]}>
+                {icon ? (
+                  <Icon name={icon} size={28} color="#fff" />
+                ) : (
+                  <Text style={s.text}>{label}</Text>
+                )}
+              </Pressable>
+            );
+            const action = (icon: string, onPress: () => void) => (
+              <Pressable onPress={onPress} style={s.small}>
+                <Icon name={icon} size={28} color="#fff" />
+              </Pressable>
+            );
+            React.useEffect(() => {
+              p.active ? Orientation.lockToPortrait() : Orientation.lockToLandscape();
+            }, [p.active]);
+            const soft = (icon: string, onPress: () => void) => (
+              <Pressable onPress={onPress} style={({pressed}) => [s.key, pressed && s.pressed]}>
+                <Icon name={icon} size={28} color="#fff" />
+              </Pressable>
+            );
+            const tab = (label: string, on: boolean, value: boolean) => (
+              <Pressable onPress={() => p.onTab(value)} style={[s.tab, on && s.tabOn]}>
+                <Text style={s.text}>{label}</Text>
+              </Pressable>
+            );
+            const tabs = (
+              <View style={s.tabs}>
+                {tab('Control', p.active, true)}
+                {tab('Video', !p.active, false)}
+              </View>
+            );
+            if (!p.active) {
+              return <View style={s.floating} pointerEvents="box-none">{tabs}</View>;
+            }
+            return (
+              <View style={s.screen}>
+                <View style={s.row}>
+                  {action('close', p.onExit)}
+                  {tabs}
+                  {action('power', p.onPowerOff)}
+                </View>
+                <View style={s.row}>
+                  {action(p.micOn ? 'mic' : 'mic-off-outline', p.onMic)}
+                  {action('keypad-outline', p.onKeyboard)}
+                  {action('settings-outline', p.onSettings)}
+                </View>
+                <View style={s.row}>
+                  {key('arrow-back', 'Atrás', 'B')}
+                  {key('logo-xbox', 'Guía', 'Nexus')}
+                  {key('', 'Y', 'Y')}
+                </View>
+                <View style={s.pad}>
+                  {key('chevron-up', 'Arriba', 'DPadUp')}
+                  <View style={s.padRow}>
+                    {key('chevron-back', 'Izquierda', 'DPadLeft')}
+                    {key('', 'OK', 'A', s.ok)}
+                    {key('chevron-forward', 'Derecha', 'DPadRight')}
+                  </View>
+                  {key('chevron-down', 'Abajo', 'DPadDown')}
+                </View>
+                <View style={s.row}>
+                  {key('copy-outline', 'Vista', 'View')}
+                  {key('menu', 'Menú', 'Menu')}
+                  {key('', 'X', 'X')}
+                </View>
+                <View style={s.row}>
+                  {key('play-back', 'LB', 'LeftShoulder')}
+                  {key('play-forward', 'RB', 'RightShoulder')}
+                </View>
+                <View style={s.row}>
+                  {soft(p.muted ? 'volume-mute' : 'volume-off-outline', p.onMute)}
+                  {soft('volume-low', () => p.onVolume(-1))}
+                  {soft('volume-high', () => p.onVolume(1))}
+                </View>
+              </View>
+            );
+          }
+
+          const s = StyleSheet.create({
+            screen: {position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, zIndex: 50, elevation: 50, backgroundColor: '#07140b', justifyContent: 'space-evenly', paddingHorizontal: 16},
+            floating: {position: 'absolute', top: 24, left: 0, right: 0, alignItems: 'center', zIndex: 50, elevation: 50},
+            row: {flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center'},
+            tabs: {flexDirection: 'row', backgroundColor: '#16281b', borderRadius: 20},
+            tab: {paddingVertical: 8, paddingHorizontal: 20, borderRadius: 20},
+            tabOn: {backgroundColor: '#107c10'},
+            text: {color: '#fff', fontSize: 18, fontWeight: 'bold'},
+            small: {padding: 8},
+            key: {width: 88, height: 52, borderRadius: 14, backgroundColor: '#1c2e21', alignItems: 'center', justifyContent: 'center'},
+            ok: {width: 88, height: 88, borderRadius: 44, backgroundColor: '#107c10', alignItems: 'center', justifyContent: 'center', marginHorizontal: 8},
+            pad: {alignItems: 'center'},
+            padRow: {flexDirection: 'row', alignItems: 'center', marginVertical: 8},
+            pressed: {opacity: 0.5},
+          });
+          """)
           PY
       - run: rustup target add armv7-linux-androideabi aarch64-linux-android
       - run: corepack enable
