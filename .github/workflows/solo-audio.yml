@@ -377,7 +377,7 @@ jobs:
             );
           }
 
-        const s = StyleSheet.create({
+          const s = StyleSheet.create({
             screen: {flex: 1, backgroundColor: 'rgba(8,10,12,0.35)', paddingTop: 40},
             header: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8},
             title: {color: '#fff', fontSize: 28, fontWeight: 'bold'},
@@ -391,23 +391,3 @@ jobs:
             sub: {color: '#a5a5a5', fontSize: 14},
             round: {width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.12)', alignItems: 'center', justifyContent: 'center'},
             button: {backgroundColor: 'rgba(16,124,16,0.75)', borderRadius: 4, paddingVertical: 12, alignIte
-                     buttonText: {color: '#fff', fontSize: 15, fontWeight: 'bold'},
-            nav: {flexDirection: 'row', backgroundColor: 'rgba(22,22,24,0.6)', paddingVertical: 8},
-            navItem: {flex: 1, alignItems: 'center'},
-            navText: {color: '#9a9a9a', fontSize: 12, marginTop: 2},
-            green: {color: '#3ecf3e'},
-          });
-          """)
-          PY
-      - run: rustup target add armv7-linux-androideabi aarch64-linux-android
-      - run: corepack enable
-      - run: mv patches/react-native-paper+5.12.5.patch /tmp/paper.patch
-      - run: yarn install --no-immutable
-      - run: patch -p1 -i /tmp/paper.patch
-      - run: cd android && chmod +x gradlew && ./gradlew assembleDevRelease
-      - uses: actions/upload-artifact@v4
-        with:
-          name: apk-solo-audio
-          path: android/app/build/outputs/apk/dev/release/*.apk
-
-          
