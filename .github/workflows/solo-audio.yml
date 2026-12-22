@@ -263,6 +263,7 @@ jobs:
                     }
                     onPowerOff={(c: any) => handlePower(c.serverId, true)}
                     onRefresh={handleRefreshConsoles}
+                    loadProfile={() => new WebApi(webToken).getUserProfile()}
                     onPoll={async () => {
                       if (!navigation.isFocused() || !_xHomeApiRef.current) {
                         return true;
@@ -294,23 +295,16 @@ jobs:
 
           export default function XHome(p: any) {
             const [stale, setStale] = React.useState(false);
+            const [profile, setProfile] = React.useState<any>({});
             const poll = React.useRef(p.onPoll);
             poll.current = p.onPoll;
             React.useEffect(() => {
+              p.loadProfile().then(setProfile).catch(() => {});
               const update = async () => setStale(!(await poll.current()));
               update();
               const id = setInterval(update, 10000);
               return () => clearInterval(id);
             }, []);
-            const picture = (type: string) => {
-              if (type === 'XboxSeriesS') {
-                return <Image source={require('../assets/console/series-s.png')} style={s.console} resizeMode="contain" />;
-              }
-              if (type === 'XboxSeriesX') {
-                return <Image source={require('../assets/console/series-x.png')} style={s.console} resizeMode="contain" />;
-              }
-              return <Icon name="game-controller" size={36} color="#3ecf3e" />;
-            };
             const status = (state: string) => {
               if (stale) {
                 return {label: 'Sin conexión', color: '#e5a50a'};
@@ -326,76 +320,106 @@ jobs:
               }
               return {label: state || 'Desconocido', color: '#a5a5a5'};
             };
+            const picture = (type: string) => {
+              if (type === 'XboxSeriesS') {
+                return <Image source={require('../assets/console/series-s.png')} style={s.console} resizeMode="contain" />;
+              }
+              if (type === 'XboxSeriesX') {
+                return <Image source={require('../assets/console/series-x.png')} style={s.console} resizeMode="contain" />;
+              }
+              return <Icon name="game-controller" size={96} color="#3ecf3e" />;
+            };
+            const tile = (icon: string, title: string, sub: string, page: string) => (
+              <Pressable onPress={() => p.go(page)} style={s.tile}>
+                <Icon name={icon} size={40} color="#3ecf3e" />
+                <Text style={s.tileTitle}>{title}</Text>
+                <Text style={s.sub}>{sub}</Text>
+              </Pressable>
+            );
             const nav = (icon: string, label: string, onPress: () => void, on = false) => (
-              <Pressable onPress={onPress} style={s.navItem}>
-                <Icon name={icon} size={24} color={on ? '#3ecf3e' : '#9a9a9a'} />
-                <Text style={[s.navText, on && s.green]}>{label}</Text>
+              <Pressable onPress={onPress} style={[s.navItem, on && s.navOn]}>
+                <Icon name={icon} size={20} color="#fff" />
+                <Text style={s.navText}>{label}</Text>
               </Pressable>
             );
             return (
               <View style={s.screen}>
                 <View style={s.header}>
-                  <Text style={s.title}>Inicio</Text>
+                  {profile.GameDisplayPicRaw ? (
+                    <Image source={{uri: profile.GameDisplayPicRaw}} style={s.avatar} />
+                  ) : (
+                    <View style={s.avatar}>
+                      <Icon name="person" size={24} color="#fff" />
+                    </View>
+                  )}
+                  <View style={s.who}>
+                    <Text style={s.sub}>Hola,</Text>
+                    <Text style={s.title}>{profile.Gamertag || 'jugador'}</Text>
+                  </View>
                   <Pressable onPress={p.onRefresh} style={s.round}>
                     <Icon name="refresh" size={22} color="#fff" />
                   </Pressable>
                 </View>
                 <ScrollView contentContainerStyle={s.body}>
-                  <Text style={s.section}>Mis consolas</Text>
                   {p.consoles.length === 0 && (
                     <Text style={s.sub}>No se encontraron consolas. Toca actualizar.</Text>
                   )}
                   {p.consoles.map((c: any) => (
                     <View key={c.serverId} style={s.card}>
-                      <View style={s.cardRow}>
-                        {picture(c.consoleType)}
-                        <View style={s.info}>
-                          <Text style={s.name}>{c.deviceName}</Text>
-                          <Text style={[s.sub, {color: status(c.powerState).color}]}>
-                            ● {status(c.powerState).label}
-                          </Text>
-                        </View>
-                        {c.powerState === 'On' && (
-                          <Pressable onPress={() => p.onPowerOff(c)} style={s.round}>
-                            <Icon name="power" size={20} color="#fff" />
-                          </Pressable>
-                        )}
-                      </View>
+                      <Text style={s.label}>TU CONSOLA</Text>
+                      {c.powerState === 'On' && (
+                        <Pressable onPress={() => p.onPowerOff(c)} style={[s.round, s.power]}>
+                          <Icon name="power" size={20} color="#fff" />
+                        </Pressable>
+                      )}
+                      {picture(c.consoleType)}
+                      <Text style={s.name}>{c.deviceName}</Text>
+                      <Text style={[s.sub, {color: status(c.powerState).color}]}>
+                        ● {status(c.powerState).label}
+                      </Text>
                       <Pressable onPress={() => p.onStream(c)} style={s.button}>
-                        <Text style={s.buttonText}>Jugar de forma remota</Text>
+                        <Text style={s.buttonText}>Conectar</Text>
                       </Pressable>
                     </View>
                   ))}
+                  <Text style={s.title}>Explorar</Text>
+                  <View style={s.tiles}>
+                    {tile('cloud', 'Nube', 'Juega sin consola', 'Cloud')}
+                    {tile('trophy', 'Logros', 'Tu progreso', 'Achivements')}
+                  </View>
                 </ScrollView>
                 <View style={s.nav}>
                   {nav('home', 'Inicio', () => {}, true)}
-                  {nav('cloud-outline', 'Nube', () => p.go('Cloud'))}
-                  {nav('trophy-outline', 'Logros', () => p.go('Achivements'))}
-                  {nav('settings-outline', 'Ajustes', () => p.go('Settings'))}
+                  {nav('game-controller', 'Control', () => p.consoles[0] && p.onStream(p.consoles[0]))}
+                  {nav('settings', 'Ajustes', () => p.go('Settings'))}
                 </View>
               </View>
             );
           }
 
           const s = StyleSheet.create({
-            screen: {flex: 1, backgroundColor: 'rgba(8,10,12,0.35)', paddingTop: 40},
-            header: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8},
-            title: {color: '#fff', fontSize: 28, fontWeight: 'bold'},
-            body: {padding: 16},
-            section: {color: '#fff', fontSize: 18, fontWeight: 'bold', marginBottom: 12},
-            card: {backgroundColor: 'rgba(30,30,34,0.55)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)', borderRadius: 8, padding: 16, marginBottom: 12},
-            cardRow: {flexDirection: 'row', alignItems: 'center'},
-            info: {flex: 1, marginLeft: 14},
-            console: {width: 48, height: 72},
-            name: {color: '#fff', fontSize: 17, fontWeight: 'bold'},
-            sub: {color: '#a5a5a5', fontSize: 14},
+            screen: {flex: 1, backgroundColor: 'rgba(0,0,0,0.78)', paddingTop: 40},
+            header: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8},
+            avatar: {width: 44, height: 44, borderRadius: 22, backgroundColor: '#107c10', alignItems: 'center', justifyContent: 'center'},
+            who: {flex: 1, marginLeft: 12},
+            title: {color: '#fff', fontSize: 20, fontWeight: 'bold'},
+            sub: {color: '#a5a5a5', fontSize: 13},
             round: {width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.12)', alignItems: 'center', justifyContent: 'center'},
-            button: {backgroundColor: 'rgba(16,124,16,0.75)', borderRadius: 4, paddingVertical: 12, alignItems: 'center', marginTop: 16},
-            buttonText: {color: '#fff', fontSize: 15, fontWeight: 'bold'},
-            nav: {flexDirection: 'row', backgroundColor: 'rgba(22,22,24,0.6)', paddingVertical: 8},
-            navItem: {flex: 1, alignItems: 'center'},
-            navText: {color: '#9a9a9a', fontSize: 12, marginTop: 2},
-            green: {color: '#3ecf3e'},
+            body: {padding: 16},
+            card: {alignItems: 'center', backgroundColor: 'rgba(16,124,16,0.18)', borderWidth: 1, borderColor: 'rgba(62,207,62,0.35)', borderRadius: 20, padding: 16, marginBottom: 20},
+            label: {alignSelf: 'flex-start', color: '#3ecf3e', fontSize: 12, fontWeight: 'bold'},
+            power: {position: 'absolute', top: 12, right: 12},
+            console: {width: 120, height: 160, marginVertical: 12},
+            name: {color: '#fff', fontSize: 18, fontWeight: 'bold'},
+            button: {alignSelf: 'stretch', backgroundColor: '#107c10', borderRadius: 24, paddingVertical: 12, alignItems: 'center', marginTop: 14},
+            buttonText: {color: '#fff', fontSize: 16, fontWeight: 'bold'},
+            tiles: {flexDirection: 'row', justifyContent: 'space-between', marginTop: 12},
+            tile: {width: '48%', backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: 16, padding: 16},
+            tileTitle: {color: '#fff', fontSize: 18, fontWeight: 'bold', marginTop: 10},
+            nav: {flexDirection: 'row', justifyContent: 'space-around', backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 30, marginHorizontal: 24, marginBottom: 12, padding: 6},
+            navItem: {flexDirection: 'row', alignItems: 'center', paddingVertical: 8, paddingHorizontal: 14, borderRadius: 22},
+            navOn: {backgroundColor: '#107c10'},
+            navText: {color: '#fff', fontSize: 14, marginLeft: 6},
           });
           """)
           PY
