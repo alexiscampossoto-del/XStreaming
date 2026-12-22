@@ -289,12 +289,11 @@ jobs:
           s=s.replace("import React","import XHome from '../components/XHome';\nimport React",1)
           open(h,'w').write(s)
           open('src/components/XHome.tsx','w').write("""import React from 'react';
-          import {View, Text, Pressable, ScrollView, Image, StyleSheet, StatusBar} from 'react-native';
+          import {View, Text, Pressable, ScrollView, Image, StyleSheet} from 'react-native';
           import Icon from 'react-native-vector-icons/Ionicons';
 
           export default function XHome(p: any) {
             const [stale, setStale] = React.useState(false);
-            const [selected, setSelected] = React.useState(0);
             const poll = React.useRef(p.onPoll);
             poll.current = p.onPoll;
             React.useEffect(() => {
@@ -303,64 +302,92 @@ jobs:
               const id = setInterval(update, 10000);
               return () => clearInterval(id);
             }, []);
-
-            const consoles = p.consoles || [];
-            const current = consoles[Math.min(selected, Math.max(0, consoles.length - 1))];
             const picture = (type: string) => {
-              if (type === 'XboxSeriesS') return <Image source={require('../assets/console/series-s.png')} style={s.console} resizeMode="contain" />;
-              if (type === 'XboxSeriesX') return <Image source={require('../assets/console/series-x.png')} style={s.console} resizeMode="contain" />;
-              return <Icon name="game-controller-outline" size={100} color="#46e6a0" />;
+              if (type === 'XboxSeriesS') {
+                return <Image source={require('../assets/console/series-s.png')} style={s.console} resizeMode="contain" />;
+              }
+              if (type === 'XboxSeriesX') {
+                return <Image source={require('../assets/console/series-x.png')} style={s.console} resizeMode="contain" />;
+              }
+              return <Icon name="game-controller" size={36} color="#3ecf3e" />;
             };
             const status = (state: string) => {
-              if (stale) return {label: 'Sin conexión', color: '#f2b84b'};
-              if (state === 'On') return {label: 'Encendida', color: '#43e69a'};
-              if (state === 'ConnectedStandby') return {label: 'En suspensión', color: '#f2b84b'};
-              if (state === 'Off') return {label: 'Apagada', color: '#ef7777'};
-              return {label: state || 'Desconocido', color: '#a7b5b0'};
+              if (stale) {
+                return {label: 'Sin conexión', color: '#e5a50a'};
+              }
+              if (state === 'On') {
+                return {label: 'Encendida', color: '#3ecf3e'};
+              }
+              if (state === 'ConnectedStandby') {
+                return {label: 'En suspensión', color: '#e5a50a'};
+              }
+              if (state === 'Off') {
+                return {label: 'Apagada', color: '#e5484d'};
+              }
+              return {label: state || 'Desconocido', color: '#a5a5a5'};
             };
-            const nav = (icon: string, label: string, onPress: () => void, active = false) => (
-              <Pressable onPress={onPress} style={[s.navItem, active && s.navActive]}>
-                <Icon name={icon} size={22} color={active ? '#a8ffd2' : '#a2b1ae'} />
-                <Text style={[s.navText, active && s.navTextActive]}>{label}</Text>
+            const nav = (icon: string, label: string, onPress: () => void, on = false) => (
+              <Pressable onPress={onPress} style={s.navItem}>
+                <Icon name={icon} size={24} color={on ? '#3ecf3e' : '#9a9a9a'} />
+                <Text style={[s.navText, on && s.green]}>{label}</Text>
               </Pressable>
             );
-            const openConsole = () => current && p.onStream(current);
-            const st = current ? status(current.powerState) : {label: 'Sin consola', color: '#a7b5b0'};
-
             return (
               <View style={s.screen}>
-                <StatusBar barStyle="light-content" backgroundColor="#03100f" />
-                <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.body}>
-                  <View style={s.header}>
-                    <View style={s.profileIcon}><Icon name="person" size={42} color="#c9ffe3" /></View>
-                    <View style={s.profileText}>
-                      <Text style={s.hello}>¡Hola,</Text>
-                      <Text style={s.username}>Jugador Xbox</Text>
-                      <View style={s.gamertag}><Icon name="logo-xbox" size={13} color="#d7e7e1" /><Text style={s.gamertagText}> XBOX REMOTE</Text></View>
+                <View style={s.header}>
+                  <Text style={s.title}>Inicio</Text>
+                  <Pressable onPress={p.onRefresh} style={s.round}>
+                    <Icon name="refresh" size={22} color="#fff" />
+                  </Pressable>
+                </View>
+                <ScrollView contentContainerStyle={s.body}>
+                  <Text style={s.section}>Mis consolas</Text>
+                  {p.consoles.length === 0 && (
+                    <Text style={s.sub}>No se encontraron consolas. Toca actualizar.</Text>
+                  )}
+                  {p.consoles.map((c: any) => (
+                    <View key={c.serverId} style={s.card}>
+                      <View style={s.cardRow}>
+                        {picture(c.consoleType)}
+                        <View style={s.info}>
+                          <Text style={s.name}>{c.deviceName}</Text>
+                          <Text style={[s.sub, {color: status(c.powerState).color}]}>
+                            ● {status(c.powerState).label}
+                          </Text>
+                        </View>
+                        {c.powerState === 'On' && (
+                          <Pressable onPress={() => p.onPowerOff(c)} style={s.round}>
+                            <Icon name="power" size={20} color="#fff" />
+                          </Pressable>
+                        )}
+                      </View>
+                      <Pressable onPress={() => p.onStream(c)} style={s.button}>
+                        <Text style={s.buttonText}>Jugar de forma remota</Text>
+                      </Pressable>
                     </View>
-                    <Pressable onPress={p.onRefresh} style={s.headerButton}><Icon name="notifications-outline" size={23} color="#e7f4ef" /></Pressable>
-                    <Pressable onPress={() => p.go('Settings')} style={s.headerButton}><Icon name="settings-outline" size={23} color="#e7f4ef" /></Pressable>
-                  </View>
+                  ))}
+                </ScrollView>
+                <View style={s.nav}>
+                  {nav('home', 'Inicio', () => {}, true)}
+                  {nav('cloud-outline', 'Nube', () => p.go('Cloud'))}
+                  {nav('trophy-outline', 'Logros', () => p.go('Achivements'))}
+                  {nav('settings-outline', 'Ajustes', () => p.go('Settings'))}
+                </View>
+              </View>
+            );
+          }
 
-                  <View style={s.sectionTop}>
-                    <Text style={s.sectionGreen}>TU CONSOLA</Text>
-                    <View style={s.homePill}><Icon name="home" size={12} color="#55e8a2" /><Text style={s.homeText}> En casa</Text></View>
-                  </View>
-                  {consoles.length === 0 ? (
-                    <View style={s.consoleCard}>
-                      <View style={s.heroArt}><Icon name="game-controller-outline" size={104} color="#42d99a" /></View>
-                      <Text style={s.consoleName}>NO HAY CONSOLAS</Text>
-                      <Text style={s.statusText}>Actualiza para buscar tu Xbox</Text>
-                      <Pressable onPress={p.onRefresh} style={s.connectButton}><Icon name="refresh" size={20} color="#032019" /><Text style={s.connectText}>Actualizar</Text></Pressable>
-                    </View>
-                  ) : (
-                    <View style={s.consoleCard}>
-                      {consoles.length > 1 && (
-                        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.consolePicker}>
-                          {consoles.map((c: any, i: number) => <Pressable key={c.serverId} onPress={() => setSelected(i)} style={[s.consoleChip, i === selected && s.consoleChipActive]}><Text style={s.consoleChipText}>{c.deviceName || 'Xbox'}</Text></Pressable>)}
-                        </ScrollView>
-                      )}
-                      <View style={s.heroArt}>{current && picture(current.consoleType)}</View>
-                      <Text style={s.consoleName}>{current?.deviceName || 'XBOX'}</Text>
-                      <View style={s.statusLine}><View style={[s.statusDot, {backgroundColor: st.color}]} /><Text style={[s.statusText, {color: st.color}]}>{st.label}</Text></View>
-                      <Pressable onPress={openConsole} disabled={!current || (current.powerState !== 'On' && current.powerState !== 'ConnectedStandby')} style={[s.connectButton, (
+          const s = StyleSheet.create({
+            screen: {flex: 1, backgroundColor: 'rgba(8,10,12,0.35)', paddingTop: 40},
+            header: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8},
+            title: {color: '#fff', fontSize: 28, fontWeight: 'bold'},
+            body: {padding: 16},
+            section: {color: '#fff', fontSize: 18, fontWeight: 'bold', marginBottom: 12},
+            card: {backgroundColor: 'rgba(30,30,34,0.55)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)', borderRadius: 8, padding: 16, marginBottom: 12},
+            cardRow: {flexDirection: 'row', alignItems: 'center'},
+            info: {flex: 1, marginLeft: 14},
+            console: {width: 48, height: 72},
+            name: {color: '#fff', fontSize: 17, fontWeight: 'bold'},
+            sub: {color: '#a5a5a5', fontSize: 14},
+            round: {width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.12)', alignItems: 'center', justifyContent: 'center'},
+            button: {backgroundColor: 'rgba(16,124,16,0.75)', borderRadius: 4, paddingVertical: 12, alignIte
