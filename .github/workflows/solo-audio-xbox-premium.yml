@@ -1,0 +1,515 @@
+name: APK Solo Audio
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 74ef799872250b33872b4e2412496bc32bf928e2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 18
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Agregar modo solo audio
+        run: |
+          python3 - <<'PY'
+          p='src/pages/NativeStream.tsx'
+          s=open(p).read()
+          def rep(a,b):
+              global s
+              assert s.count(a)==1, a
+              s=s.replace(a,b)
+          rep("const [loading, setLoading] = React.useState(false);",
+              "const [loading, setLoading] = React.useState(false);\n  const [audioOnly, setAudioOnly] = React.useState(false);")
+          rep("const renderStreamPlayer = (containerStyle: any, playerStyle: any) => {",
+              "const renderStreamPlayer = (containerStyle: any, playerStyle: any) => {\n    if (audioOnly) {\n      return <View style={[containerStyle, {backgroundColor: '#000'}]} />;\n    }")
+          rep("  return (\n    <View style={styles.container}>\n",
+              "  return (\n    <View style={styles.container}>\n      <Text\n        onPress={() => setAudioOnly(v => !v)}\n        style={{position: 'absolute', top: 40, right: 16, zIndex: 999, elevation: 999, color: '#fff', backgroundColor: '#10851c', padding: 10}}>\n        {audioOnly ? 'Ver video' : 'Solo audio'}\n      </Text>\n")
+          if not __import__('re').search(r"\bText,[^;]*from 'react-native(-paper)?'|\{[^}]*\bText\b[^}]*\} from 'react-native(-paper)?'", s):
+              s="import {Text} from 'react-native';\n"+s
+          open(p,'w').write(s)
+          g='android/app/build.gradle'
+          t=open(g).read().replace("            signingConfig signingConfigs.release\n","")
+          open(g,'w').write(t)
+          def edit(p,a,b):
+              s=open(p).read()
+              assert s.count(a)==1, a
+              open(p,'w').write(s.replace(a,b))
+          n='src/pages/NativeStream.tsx'
+          edit(n,"const [audioOnly, setAudioOnly] = React.useState(false);","const [audioOnly, setAudioOnly] = React.useState(true);")
+          edit(n,"            streamApi\n              .sendSDPOffer(offer)",
+                 "            offer.sdp = offer.sdp.replace(/(m=video[^\\r\\n]*\\r\\nc=[^\\r\\n]*\\r\\n)/, '$1b=AS:2000\\r\\n');\n\n            streamApi\n              .sendSDPOffer(offer)")
+          m='android/app/src/main/AndroidManifest.xml'
+          edit(m,"<!--    <uses-permission android:name=\"android.permission.FOREGROUND_SERVICE\" />-->",
+                 "<uses-permission android:name=\"android.permission.FOREGROUND_SERVICE\" />\n    <uses-permission android:name=\"android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK\" />")
+          edit(m,"      <service\n        android:name=\".input.UsbDriverService\"",
+                 "      <service\n        android:name=\".AudioKeepService\"\n        android:exported=\"false\"\n        android:foregroundServiceType=\"mediaPlayback\" />\n\n      <service\n        android:name=\".input.UsbDriverService\"")
+          a='android/app/src/main/java/com/xstreaming/MainActivity.java'
+          edit(a,"  protected void onResume() {\n    super.onResume();\n",
+                 "  protected void onResume() {\n    super.onResume();\n    Intent keep = new Intent(this, AudioKeepService.class);\n    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {\n      startForegroundService(keep);\n    } else {\n      startService(keep);\n    }\n")
+          open('android/app/src/main/java/com/xstreaming/AudioKeepService.java','w').write('''package com.xstreaming;
+
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.Service;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.net.wifi.WifiManager;
+          import android.os.Build;
+          import android.os.IBinder;
+          import android.os.PowerManager;
+
+          public class AudioKeepService extends Service {
+            private PowerManager.WakeLock wake;
+            private WifiManager.WifiLock wifi;
+
+            @Override
+            public void onCreate() {
+              super.onCreate();
+              Notification.Builder builder;
+              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                getSystemService(NotificationManager.class).createNotificationChannel(
+                    new NotificationChannel("audio", "Audio", NotificationManager.IMPORTANCE_LOW));
+                builder = new Notification.Builder(this, "audio");
+              } else {
+                builder = new Notification.Builder(this);
+              }
+              startForeground(77, builder.setContentTitle("XStreaming activo")
+                  .setSmallIcon(android.R.drawable.ic_media_play).build());
+              wake = ((PowerManager) getSystemService(Context.POWER_SERVICE))
+                  .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "xstreaming:audio");
+              wake.acquire(4 * 60 * 60 * 1000L);
+              wifi = ((WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE))
+                  .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "xstreaming:audio");
+              wifi.acquire();
+            }
+
+            @Override
+            public int onStartCommand(Intent intent, int flags, int startId) {
+              return START_NOT_STICKY;
+            }
+
+            @Override
+            public void onTaskRemoved(Intent root) {
+              stopSelf();
+            }
+
+            @Override
+            public void onDestroy() {
+              if (wake.isHeld()) wake.release();
+              if (wifi.isHeld()) wifi.release();
+              super.onDestroy();
+            }
+
+            @Override
+            public IBinder onBind(Intent intent) {
+              return null;
+            }
+          }
+          ''')
+          s=open(n).read()
+          i=s.index("      <Text\n        onPress={() => setAudioOnly(v => !v)}"); j=s.index("</Text>\n",i)+8
+          s=s[:i]+s[j:]
+          open(n,'w').write(s)
+          edit(n,"  return (\n    <View style={styles.container}>\n",
+          """  return (
+              <View style={styles.container}>
+                {connectState === CONNECTED && (
+                  <RemoteTab
+                    active={audioOnly}
+                    onTab={setAudioOnly}
+                    onPressIn={handleButtonPressIn}
+                    onPressOut={handleButtonPressOut}
+                    onSettings={() => setShowModal(true)}
+                    onExit={() => requestExit(false)}
+                    onKeyboard={openSendTextDialog}
+                    onMic={handleToggleMic}
+                    micOn={openMicro}
+                    muted={audioGain === 0}
+                    onMute={() => handleAudioGainChange(audioGain === 0 ? 1 : 0)}
+                    onVolume={(step: number) => handleAudioGainChange(audioGain + step)}
+                    onPowerOff={() =>
+                      Alert.alert('Apagar Xbox', '¿Quieres apagar la consola?', [
+                        {text: 'Cancelar', style: 'cancel'},
+                        {text: 'Apagar', onPress: () => requestExit(true)},
+                      ])
+                    }
+                  />
+                )}
+          """)
+          edit(n,"import { RTCView,","import RemoteTab from '../components/RemoteTab';\nimport { RTCView,")
+          open('src/components/RemoteTab.tsx','w').write("""import React from 'react';
+          import {View, Text, Pressable, StyleSheet} from 'react-native';
+          import Icon from 'react-native-vector-icons/Ionicons';
+          import Orientation from 'react-native-orientation-locker';
+
+          export default function RemoteTab(p: any) {
+            const key = (icon: string, label: string, btn: string, style: any = s.key) => (
+              <Pressable
+                accessibilityLabel={label}
+                onPressIn={() => p.onPressIn(btn)}
+                onPressOut={() => p.onPressOut(btn)}
+                style={({pressed}) => [style, pressed && s.pressed]}>
+                {icon ? (
+                  <Icon name={icon} size={28} color="#fff" />
+                ) : (
+                  <Text style={s.text}>{label}</Text>
+                )}
+              </Pressable>
+            );
+            const action = (icon: string, onPress: () => void) => (
+              <Pressable onPress={onPress} style={s.small}>
+                <Icon name={icon} size={28} color="#fff" />
+              </Pressable>
+            );
+            React.useEffect(() => {
+              p.active ? Orientation.lockToPortrait() : Orientation.lockToLandscape();
+            }, [p.active]);
+            const soft = (icon: string, onPress: () => void) => (
+              <Pressable onPress={onPress} style={({pressed}) => [s.key, pressed && s.pressed]}>
+                <Icon name={icon} size={28} color="#fff" />
+              </Pressable>
+            );
+            const tab = (label: string, on: boolean, value: boolean) => (
+              <Pressable onPress={() => p.onTab(value)} style={[s.tab, on && s.tabOn]}>
+                <Text style={s.text}>{label}</Text>
+              </Pressable>
+            );
+            const tabs = (
+              <View style={s.tabs}>
+                {tab('Control', p.active, true)}
+                {tab('Video', !p.active, false)}
+              </View>
+            );
+            if (!p.active) {
+              return <View style={s.floating} pointerEvents="box-none">{tabs}</View>;
+            }
+            return (
+              <View style={s.screen}>
+                <View style={s.row}>
+                  {action('close', p.onExit)}
+                  {tabs}
+                  {action('power', p.onPowerOff)}
+                </View>
+                <View style={s.row}>
+                  {action(p.micOn ? 'mic' : 'mic-off-outline', p.onMic)}
+                  {action('keypad-outline', p.onKeyboard)}
+                  {action('settings-outline', p.onSettings)}
+                </View>
+                <View style={s.row}>
+                  {key('arrow-back', 'Atrás', 'B')}
+                  {key('logo-xbox', 'Guía', 'Nexus')}
+                  {key('', 'Y', 'Y')}
+                </View>
+                <View style={s.pad}>
+                  {key('chevron-up', 'Arriba', 'DPadUp')}
+                  <View style={s.padRow}>
+                    {key('chevron-back', 'Izquierda', 'DPadLeft')}
+                    {key('', 'OK', 'A', s.ok)}
+                    {key('chevron-forward', 'Derecha', 'DPadRight')}
+                  </View>
+                  {key('chevron-down', 'Abajo', 'DPadDown')}
+                </View>
+                <View style={s.row}>
+                  {key('copy-outline', 'Vista', 'View')}
+                  {key('menu', 'Menú', 'Menu')}
+                  {key('', 'X', 'X')}
+                </View>
+                <View style={s.row}>
+                  {key('play-back', 'LB', 'LeftShoulder')}
+                  {key('play-forward', 'RB', 'RightShoulder')}
+                </View>
+                <View style={s.row}>
+                  {soft(p.muted ? 'volume-mute' : 'volume-off-outline', p.onMute)}
+                  {soft('volume-low', () => p.onVolume(-1))}
+                  {soft('volume-high', () => p.onVolume(1))}
+                </View>
+              </View>
+            );
+          }
+
+          const s = StyleSheet.create({
+            screen: {position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, zIndex: 50, elevation: 50, backgroundColor: '#050709', justifyContent: 'space-evenly', paddingHorizontal: 16},
+            floating: {position: 'absolute', top: 24, left: 0, right: 0, alignItems: 'center', zIndex: 50, elevation: 50},
+            row: {flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center'},
+            tabs: {flexDirection: 'row', backgroundColor: '#101a14', borderRadius: 20},
+            tab: {paddingVertical: 8, paddingHorizontal: 20, borderRadius: 20},
+            tabOn: {backgroundColor: '#10851c'},
+            text: {color: '#fff', fontSize: 18, fontWeight: 'bold'},
+            small: {padding: 8},
+            key: {width: 88, height: 52, borderRadius: 14, backgroundColor: '#142019', alignItems: 'center', justifyContent: 'center'},
+            ok: {width: 88, height: 88, borderRadius: 44, backgroundColor: '#10851c', alignItems: 'center', justifyContent: 'center', marginHorizontal: 8},
+            pad: {alignItems: 'center'},
+            padRow: {flexDirection: 'row', alignItems: 'center', marginVertical: 8},
+            pressed: {opacity: 0.5},
+          });
+          """)
+          h='src/pages/Home.tsx'
+          s=open(h).read()
+          i=s.index("      return (\n        <SafeAreaView\n          style={styles.container}")
+          j=s.index("  return (\n    <View\n      style={styles.root}",i)
+          s=s[:i]+"""      return (
+                  <XHome
+                    consoles={consoles}
+                    onStream={(c: any) =>
+                      c.powerState === 'ConnectedStandby'
+                        ? handlePoweronAndStream(c.serverId)
+                        : handleStartStream(c.serverId)
+                    }
+                    onPowerOff={(c: any) => handlePower(c.serverId, true)}
+                    onRefresh={handleRefreshConsoles}
+                    loadProfile={() => new WebApi(webToken).getUserProfile()}
+                    onPoll={async () => {
+                      if (!navigation.isFocused() || !_xHomeApiRef.current) {
+                        return true;
+                      }
+                      try {
+                        let list: any = await _xHomeApiRef.current.getConsoles();
+                        if (!list || !list.length) {
+                          list = await new WebApi(webToken).getConsoles();
+                        }
+                        if (list && list.length) {
+                          setConsoles(list);
+                          return true;
+                        }
+                      } catch (e) {}
+                      return false;
+                    }}
+                    go={(page: string) => navigation.navigate(page)}
+                  />
+                );
+              }
+            };
+
+          """+s[j:]
+          s=s.replace("import React","import XHome from '../components/XHome';\nimport React",1)
+          open(h,'w').write(s)
+          open('src/components/XHome.tsx','w').write("""import React from 'react';
+          import {View, Text, Pressable, ScrollView, Image, Animated, Easing, StyleSheet} from 'react-native';
+          import Icon from 'react-native-vector-icons/Ionicons';
+
+          function Orb(o: any) {
+            const v = React.useRef(new Animated.Value(0)).current;
+            React.useEffect(() => {
+              const move = (toValue: number) =>
+                Animated.timing(v, {toValue, duration: o.time, easing: Easing.inOut(Easing.sin), useNativeDriver: true});
+              const loop = Animated.loop(Animated.sequence([move(1), move(0)]));
+              loop.start();
+              return () => loop.stop();
+            }, []);
+            return (
+              <Animated.View
+                pointerEvents="none"
+                style={{
+                  position: 'absolute', left: o.x, top: o.y, width: o.size, height: o.size,
+                  borderRadius: o.size / 2, backgroundColor: 'rgba(16,124,16,0.16)',
+                  transform: [
+                    {translateX: v.interpolate({inputRange: [0, 1], outputRange: [0, o.dx]})},
+                    {translateY: v.interpolate({inputRange: [0, 1], outputRange: [0, o.dy]})},
+                  ],
+                }}
+              />
+            );
+          }
+
+          export default function XHome(p: any) {
+            const [stale, setStale] = React.useState(false);
+            const [profile, setProfile] = React.useState<any>({});
+            const poll = React.useRef(p.onPoll);
+            poll.current = p.onPoll;
+            React.useEffect(() => {
+              p.loadProfile().then(setProfile).catch(() => {});
+              const update = async () => setStale(!(await poll.current()));
+              update();
+              const id = setInterval(update, 10000);
+              return () => clearInterval(id);
+            }, []);
+            const status = (state: string) => {
+              if (stale) {
+                return {label: 'Sin conexión', color: '#e5a50a'};
+              }
+              if (state === 'On') {
+                return {label: 'Encendida', color: '#3ecf3e'};
+              }
+              if (state === 'ConnectedStandby') {
+                return {label: 'En suspensión', color: '#e5a50a'};
+              }
+              if (state === 'Off') {
+                return {label: 'Apagada', color: '#e5484d'};
+              }
+              return {label: state || 'Desconocido', color: '#a5a5a5'};
+            };
+            const picture = (type: string) => {
+              if (type === 'XboxSeriesS') {
+                return <Image source={require('../assets/console/series-s.png')} style={s.console} resizeMode="contain" />;
+              }
+              if (type === 'XboxSeriesX') {
+                return <Image source={require('../assets/console/series-x.png')} style={s.console} resizeMode="contain" />;
+              }
+              return <Icon name="game-controller" size={96} color="#3ecf3e" />;
+            };
+            const tile = (icon: string, title: string, sub: string, page: string) => (
+              <Pressable onPress={() => p.go(page)} style={s.tile}>
+                <Icon name={icon} size={40} color="#3ecf3e" />
+                <Text style={s.tileTitle}>{title}</Text>
+                <Text style={s.sub}>{sub}</Text>
+              </Pressable>
+            );
+            const nav = (icon: string, label: string, onPress: () => void, on = false) => (
+              <Pressable onPress={onPress} style={[s.navItem, on && s.navOn]}>
+                <Icon name={icon} size={20} color="#fff" />
+                <Text style={s.navText}>{label}</Text>
+              </Pressable>
+            );
+            return (
+              <View style={s.screen}>
+                <Orb x={-80} y={60} size={260} dx={140} dy={120} time={9000} />
+                <Orb x={220} y={320} size={200} dx={-160} dy={90} time={12000} />
+                <Orb x={20} y={560} size={300} dx={100} dy={-140} time={15000} />
+                <View style={s.header}>
+                  {profile.GameDisplayPicRaw ? (
+                    <Image source={{uri: profile.GameDisplayPicRaw}} style={s.avatar} />
+                  ) : (
+                    <View style={s.avatar}>
+                      <Icon name="logo-xbox" size={27} color="#fff" />
+                    </View>
+                  )}
+                  <View style={s.who}>
+                    <Text style={s.eyebrow}>TU CENTRO DE JUEGO</Text>
+                    <Text style={s.title}>{profile.Gamertag || 'jugador'}</Text>
+                  </View>
+                  <Pressable onPress={p.onRefresh} style={s.round}>
+                    <Icon name="refresh" size={22} color="#fff" />
+                  </Pressable>
+                </View>
+                <ScrollView contentContainerStyle={s.body}>
+                  {p.consoles.length === 0 && (
+                    <Text style={s.sub}>No se encontraron consolas. Toca actualizar.</Text>
+                  )}
+                  {p.consoles.map((c: any) => (
+                    <View key={c.serverId} style={s.card}>
+                      <View style={s.cardTop}>
+                        <View style={s.labelPill}>
+                          <View style={s.liveDot} />
+                          <Text style={s.label}>TU CONSOLA</Text>
+                        </View>
+                        {c.powerState === 'On' && (
+                          <Pressable onPress={() => p.onPowerOff(c)} style={[s.round, s.power]}>
+                            <Icon name="power" size={20} color="#fff" />
+                          </Pressable>
+                        )}
+                      </View>
+                      <View style={s.consoleStage}>
+                        <View style={s.consoleGlow} />
+                        {picture(c.consoleType)}
+                        <View style={s.consoleInfo}>
+                          <Text style={s.consoleKicker}>CONECTADA A</Text>
+                          <Text style={s.name}>{c.deviceName || 'XBOX CONSOLE'}</Text>
+                          <View style={s.statusLine}>
+                            <View style={[s.statusDot, {backgroundColor: status(c.powerState).color}]} />
+                            <Text style={[s.statusText, {color: status(c.powerState).color}]}>{status(c.powerState).label}</Text>
+                          </View>
+                        </View>
+                      </View>
+                      <View style={s.metrics}>
+                        <View style={s.metric}>
+                          <Icon name="wifi" size={25} color="#43df55" />
+                          <View style={s.metricCopy}>
+                            <Text style={s.metricLabel}>Consola</Text>
+                            <Text style={s.metricValue}>{stale ? 'Sin conexión' : 'Disponible'}</Text>
+                          </View>
+                        </View>
+                        <View style={s.metricDivider} />
+                        <View style={s.metric}>
+                          <Icon name="game-controller" size={25} color="#43df55" />
+                          <View style={s.metricCopy}>
+                            <Text style={s.metricLabel}>Experiencia</Text>
+                            <Text style={s.metricValue}>Remote Play</Text>
+                          </View>
+                        </View>
+                      </View>
+                      <Pressable onPress={() => p.onStream(c)} style={s.button}>
+                        <Text style={s.buttonText}>Conectar</Text>
+                        <Icon name="chevron-forward" size={22} color="#fff" />
+                      </Pressable>
+                    </View>
+                  ))}
+                  <View style={s.sectionHeading}>
+                    <Text style={s.sectionTitle}>Explorar</Text>
+                    <Text style={s.sectionHint}>DESCUBRE MÁS</Text>
+                  </View>
+                  <View style={s.tiles}>
+                    {tile('cloud', 'Nube', 'Juega sin consola', 'Cloud')}
+                    {tile('trophy', 'Logros', 'Tu progreso', 'Achivements')}
+                  </View>
+                </ScrollView>
+                <View style={s.nav}>
+                  {nav('home', 'Inicio', () => {}, true)}
+                  {nav('game-controller', 'Control', () => p.consoles[0] && p.onStream(p.consoles[0]))}
+                  {nav('settings', 'Ajustes', () => p.go('Settings'))}
+                </View>
+              </View>
+            );
+          }
+
+          const s = StyleSheet.create({
+            screen: {flex: 1, backgroundColor: '#050709', paddingTop: 42},
+            header: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 12},
+            avatar: {width: 54, height: 54, borderRadius: 27, backgroundColor: '#087b19', borderWidth: 1, borderColor: 'rgba(91,255,104,0.45)', alignItems: 'center', justifyContent: 'center'},
+            who: {flex: 1, marginLeft: 14},
+            eyebrow: {color: '#8d9691', fontSize: 10, letterSpacing: 2, marginBottom: 3},
+            title: {color: '#f5f8f5', fontSize: 21, fontWeight: '800', letterSpacing: 0.2},
+            sub: {color: '#a5aaa7', fontSize: 13},
+            round: {width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(255,255,255,0.09)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)', alignItems: 'center', justifyContent: 'center'},
+            body: {paddingHorizontal: 18, paddingTop: 12, paddingBottom: 118},
+            card: {backgroundColor: '#08140d', borderWidth: 1.2, borderColor: 'rgba(70,210,83,0.42)', borderRadius: 28, padding: 18, marginBottom: 28, overflow: 'hidden'},
+            cardTop: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'},
+            labelPill: {flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(16,124,16,0.18)', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8},
+            liveDot: {width: 6, height: 6, borderRadius: 3, backgroundColor: '#43df55', marginRight: 7},
+            label: {color: '#55df63', fontSize: 11, fontWeight: '800', letterSpacing: 1.2},
+            power: {width: 42, height: 42, backgroundColor: 'rgba(255,255,255,0.10)'},
+            consoleStage: {minHeight: 190, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', position: 'relative'},
+            consoleGlow: {position: 'absolute', right: 12, top: 25, width: 150, height: 150, borderRadius: 75, backgroundColor: 'rgba(20,100,42,0.13)'},
+            console: {width: 112, height: 172, marginVertical: 8},
+            consoleInfo: {flex: 1, paddingLeft: 12},
+            consoleKicker: {color: '#87958b', fontSize: 9, letterSpacing: 1.5, marginBottom: 7},
+            name: {color: '#fff', fontSize: 19, fontWeight: '900', letterSpacing: 0.5},
+            statusLine: {flexDirection: 'row', alignItems: 'center', marginTop: 9},
+            statusDot: {width: 8, height: 8, borderRadius: 4, marginRight: 7},
+            statusText: {fontSize: 14, fontWeight: '600'},
+            metrics: {flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.28)', borderWidth: 1, borderColor: 'rgba(69,190,83,0.20)', borderRadius: 18, padding: 13},
+            metric: {flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center'},
+            metricCopy: {marginLeft: 9},
+            metricLabel: {color: '#929b95', fontSize: 10},
+            metricValue: {color: '#4bdd5c', fontSize: 12, fontWeight: '700', marginTop: 3},
+            metricDivider: {width: 1, height: 34, backgroundColor: 'rgba(100,180,110,0.25)', marginHorizontal: 7},
+            button: {flexDirection: 'row', justifyContent: 'center', alignItems: 'center', backgroundColor: '#10851c', borderWidth: 1, borderColor: '#4ee65c', borderRadius: 30, paddingVertical: 16, marginTop: 16, shadowColor: '#25e642', shadowOpacity: 0.28, shadowRadius: 14, elevation: 5},
+            buttonText: {color: '#fff', fontSize: 18, fontWeight: '800', marginRight: 8},
+            sectionHeading: {flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 12},
+            sectionTitle: {color: '#fff', fontSize: 23, fontWeight: '800'},
+            sectionHint: {color: '#5e8d68', fontSize: 9, letterSpacing: 1.5, fontWeight: '700'},
+            tiles: {flexDirection: 'row', justifyContent: 'space-between', marginTop: 0},
+            tile: {width: '48%', minHeight: 142, backgroundColor: '#101916', borderWidth: 1, borderColor: 'rgba(95,150,110,0.22)', borderRadius: 22, padding: 16, justifyContent: 'flex-end'},
+            tileTitle: {color: '#fff', fontSize: 19, fontWeight: '800', marginTop: 14},
+            nav: {position: 'absolute', bottom: 14, left: 18, right: 18, flexDirection: 'row', justifyContent: 'space-around', backgroundColor: 'rgba(20,23,22,0.97)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.10)', borderRadius: 32, padding: 7},
+            navItem: {flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 11, paddingHorizontal: 7, borderRadius: 24},
+            navOn: {backgroundColor: '#087d18', borderWidth: 1, borderColor: 'rgba(90,255,100,0.28)'},
+            navText: {color: '#f2f5f2', fontSize: 13, fontWeight: '600', marginLeft: 6},
+          });
+          """)
+          PY
+      - run: rustup target add armv7-linux-androideabi aarch64-linux-android
+      - run: corepack enable
+      - run: mv patches/react-native-paper+5.12.5.patch /tmp/paper.patch
+      - run: yarn install --no-immutable
+      - run: patch -p1 -i /tmp/paper.patch
+      - run: cd android && chmod +x gradlew && ./gradlew assembleDevRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-solo-audio
+          path: android/app/build/outputs/apk/dev/release/*.apk
